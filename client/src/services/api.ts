@@ -19,6 +19,8 @@ export class ApiError extends Error {
   readonly retryAfter?: number;
   /** true when the server could not be reached at all (offline, DNS, timeout). */
   readonly network: boolean;
+  /** true when the request was sent but did not finish in time (slow upload, sleeping server). */
+  readonly timedOut: boolean;
   constructor(
     status: number,
     message: string,
@@ -26,6 +28,7 @@ export class ApiError extends Error {
       validationErrors?: { field: string; message: string }[];
       retryAfter?: number;
       network?: boolean;
+      timedOut?: boolean;
     } = {},
   ) {
     super(message);
@@ -34,6 +37,7 @@ export class ApiError extends Error {
     this.validationErrors = opts.validationErrors ?? [];
     this.retryAfter = opts.retryAfter;
     this.network = opts.network ?? false;
+    this.timedOut = opts.timedOut ?? false;
   }
 }
 
@@ -43,6 +47,8 @@ export function errorMessage(
   fallback = "Something went wrong.",
 ): string {
   if (e instanceof ApiError) {
+    if (e.timedOut)
+      return "The server took too long to answer. It may be waking up: wait a few seconds and try again.";
     if (e.network) return "Could not reach the server. Check your connection.";
     if (e.status === 401) return "Your session ended. Please sign in again.";
     if (e.status === 429)
@@ -121,15 +127,8 @@ export function createApi(
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(o.body);
     }
-    // --------DEv
-    console.log("🚀 API REQUEST:", {
-      method,
-      url: `${baseUrl}${path}${qs ? `?${qs}` : ""}`,
-      query: o.query,
-      body: o.body,
-      authenticated: !!token,
-    });
-    // -----------Dev
+    if (typeof __DEV__ !== "undefined" && __DEV__)
+      console.log("API request", method, path, { authenticated: !!token }); // never log bodies or tokens
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), o.timeoutMs ?? 15000);
     let response: Response;
@@ -187,17 +186,65 @@ export function createApi(
       if (Platform.OS === "web") {
         const blob = await (await fetchImpl(file.uri)).blob();
         form.append(field, blob, file.name);
-      } else {
-        form.append(field, {
-          uri: file.uri,
-          name: file.name,
-          type: file.type,
-        } as unknown as Blob);
+        return request<T>("POST", path, { form, timeoutMs });
       }
-
-      return request<T>("POST", path, {
-        form,
-        timeoutMs,
+      // Android/iOS: React Native's own multipart support, sent through XMLHttpRequest instead of fetch().
+      // The { uri, name, type } part is read natively from the file:// URI; no Content-Type is set so the
+      // runtime adds the multipart boundary. Each failure type is reported separately and logged without
+      // any token or file content.
+      form.append(field, {
+        uri: file.uri,
+        name: file.name,
+        type: file.type,
+      } as unknown as Blob);
+      if (!baseUrl)
+        throw new ApiError(0, "The server address is not configured.", { network: true });
+      const authToken = getToken();
+      const reply = await new Promise<{ status: number; text: string; retryAfter: string | null }>(
+        (resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", `${baseUrl}${path}`);
+          xhr.setRequestHeader("Accept", "application/json");
+          if (authToken) xhr.setRequestHeader("Authorization", `Bearer ${authToken}`);
+          xhr.timeout = timeoutMs;
+          xhr.onload = () =>
+            resolve({
+              status: xhr.status,
+              text: xhr.responseText ?? "",
+              retryAfter: xhr.getResponseHeader("Retry-After"),
+            });
+          xhr.onerror = () => {
+            if (typeof __DEV__ !== "undefined" && __DEV__)
+              console.log("Upload network error", path, file.type, file.name.split(".").pop());
+            reject(new ApiError(0, "Could not reach the server.", { network: true }));
+          };
+          xhr.ontimeout = () =>
+            reject(new ApiError(0, "The upload timed out.", { network: true, timedOut: true }));
+          xhr.send(form);
+        },
+      );
+      if (typeof __DEV__ !== "undefined" && __DEV__) console.log("Upload response", path, reply.status);
+      if (reply.status >= 200 && reply.status < 300) {
+        if (reply.status === 204 || !reply.text) return undefined as T;
+        return JSON.parse(reply.text) as T;
+      }
+      let message = "Request failed";
+      let validationErrors: { field: string; message: string }[] | undefined;
+      try {
+        const j = JSON.parse(reply.text) as {
+          message?: string;
+          validationErrors?: { field: string; message: string }[];
+        };
+        if (j.message) message = j.message;
+        validationErrors = j.validationErrors;
+      } catch {
+        /* body was not JSON */
+      }
+      const retry = Number(reply.retryAfter);
+      if (reply.status === 401 && authToken) onUnauthorized();
+      throw new ApiError(reply.status, message, {
+        validationErrors,
+        retryAfter: Number.isFinite(retry) && retry > 0 ? retry : undefined,
       });
     },
   };

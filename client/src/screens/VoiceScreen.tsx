@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, View } from "react-native";
+import { AppState, Linking, Platform, View } from "react-native";
 import { Mic } from "lucide-react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParams } from "../navigation/types";
@@ -29,6 +29,7 @@ export function VoiceScreen({
     [listening, setListening] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
+    [blocked, setBlocked] = useState(false), // permission denied with "don't ask again": only Settings can fix it
     [saving, setSaving] = useState(false),
     [result, setResult] = useState<VoiceResult | null>(null);
   const mounted = useRef(true);
@@ -68,7 +69,18 @@ export function VoiceScreen({
         speech?.abort();
         setListening(false);
         setBusy(false);
+        return;
       }
+      // Back from Android Settings: pick up a permission the user just granted.
+      void speech
+        ?.getPermissionsAsync()
+        .then((p) => {
+          if (p.granted && mounted.current) {
+            setBlocked(false);
+            setError(null);
+          }
+        })
+        .catch(() => {});
     });
     return () => {
       mounted.current = false;
@@ -86,15 +98,23 @@ export function VoiceScreen({
     }
     setBusy(true);
     try {
-      const permission = await speech.requestPermissionsAsync();
+      // Ask only now, when the user taps the button, and never start recording before it is granted.
+      let permission = await speech.getPermissionsAsync();
+      if (!permission.granted && permission.canAskAgain)
+        permission = await speech.requestPermissionsAsync();
       if (!mounted.current) return;
       if (!permission.granted) {
         setBusy(false);
+        const permanent = !permission.canAskAgain;
+        setBlocked(permanent);
         setError(
-          "Microphone or speech permission was denied. You can still type below.",
+          permanent
+            ? "Microphone access is turned off for FinPulse. Open Settings → Permissions → Microphone and allow it, or type below."
+            : "Microphone permission was denied. Tap Start speaking to try again, or type below.",
         );
         return;
       }
+      setBlocked(false);
       speech.start({
         lang: "en-IN",
         interimResults: true,
@@ -182,7 +202,7 @@ export function VoiceScreen({
       </Card>
       <Note>
         {available
-          ? "Your device or browser speech service turns your voice into text and may process audio online. Nothing is added until you review and save."
+          ? `${Platform.OS === "android" ? "FinPulse needs your microphone to hear what you spent; Android will ask when you tap Start speaking. " : ""}Your device or browser speech service turns your voice into text and may process audio online. Nothing is added until you review and save.`
           : "Speech recognition is unavailable in this app or browser. You can type below or use your keyboard’s dictation button."}
       </Note>
       <Field
@@ -195,6 +215,13 @@ export function VoiceScreen({
         editable={!listening}
       />
       <ErrorText message={error} />
+      {blocked ? (
+        <Button
+          title="Open app settings"
+          variant="secondary"
+          onPress={() => void Linking.openSettings()}
+        />
+      ) : null}
       {result ? (
         <Card>
           <T bold>

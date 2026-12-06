@@ -6,7 +6,7 @@
       "distribution": "internal",
       "android": { "buildType": "apk" },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-YOUR-SPRING-BOOT-SERVICE.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://finpulse-api-z8cq.onrender.com"
       }
     },
     "production": { "autoIncrement": true }
