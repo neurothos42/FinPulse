@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
+import { File } from "expo-file-system";
 import * as DocumentPicker from "expo-document-picker";
 import { useFocusEffect } from "@react-navigation/native";
 import { Screen, T, Card, Row, Section, Button, ErrorText, Note, Empty } from "../components/ui";
@@ -9,6 +10,7 @@ import { errorMessage } from "../services/api";
 import {
   ALLOWED_TYPES,
   checkUpload,
+  mimeFromName,
   listDocuments,
   uploadDocument,
   type DocumentItem,
@@ -80,13 +82,22 @@ export function DocumentsScreen() {
       });
       if (result.canceled) return;
       const asset = result.assets[0];
-      const problem = checkUpload({ size: asset.size, mimeType: asset.mimeType, name: asset.name });
+      // Some Android providers report no size: read it from the cached copy so the 10 MB limit still applies.
+      let size = asset.size;
+      if (size === undefined && Platform.OS !== "web") {
+        try {
+          size = new File(asset.uri).size;
+        } catch {
+          /* size stays unknown; the server enforces 10 MB too */
+        }
+      }
+      const problem = checkUpload({ size, mimeType: asset.mimeType, name: asset.name });
       if (problem) return setError(problem);
       setUploading(true);
       const doc = await uploadDocument({
         uri: asset.uri,
         name: asset.name,
-        type: asset.mimeType ?? (asset.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg"),
+        type: asset.mimeType ?? mimeFromName(asset.name),
       });
       polls.current = 0;
       setInfo("Uploaded. We’re reading it now.");

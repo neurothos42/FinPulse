@@ -5,16 +5,30 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "finpulse",
+    "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.example.finpulse"
+      "bundleIdentifier": "com.example.finpulse",
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Turn your spoken transaction into text for review.",
+        "NSMicrophoneUsageDescription": "Use your microphone to dictate a transaction."
+      }
     },
     "android": {
-      "package": "com.example.finpulse"
+      "package": "com.example.finpulse",
+      "icon": "./assets/images/icon.png",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
     },
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "favicon": "./assets/images/icon.png"
     },
     "plugins": [
       [
@@ -29,8 +43,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Select a receipt to extract an expense.",
-          "cameraPermission": "Photograph a receipt to extract an expense.",
-          "microphonePermission": false
+          "cameraPermission": "Photograph a receipt to extract an expense."
         }
       ],
       [
@@ -47,7 +60,13 @@
           "microphonePermission": "Use your microphone to dictate a transaction.",
           "speechRecognitionPermission": "Turn your spoken transaction into text for review."
         }
-      ]
-    ]
+      ],
+      "expo-asset"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "c2f5e624-0bb3-4e31-9614-0117e8c869a4"
+      }
+    }
   }
 }

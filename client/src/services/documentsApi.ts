@@ -54,6 +54,14 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 export const isTerminal = (s?: JobStatus) => s === "COMPLETED" || s === "PARTIALLY_COMPLETED" || s === "FAILED";
 
+/** MIME type from the file name, for pickers that report none (some Android providers). */
+export function mimeFromName(name: string): string {
+  const n = name.toLowerCase();
+  if (n.endsWith(".pdf")) return "application/pdf";
+  if (n.endsWith(".png")) return "image/png";
+  return "image/jpeg";
+}
+
 /** Client-side pre-check so a bad file never costs an upload. Returns a message or null. */
 export function checkUpload(file: { size?: number; mimeType?: string; name: string }): string | null {
   const type = (file.mimeType ?? "").toLowerCase();
